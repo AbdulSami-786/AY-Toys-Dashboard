@@ -30,11 +30,25 @@ export function deviceUnlock() {
   return { kind: 'other', name: 'Face or fingerprint unlock', short: 'face or fingerprint unlock', setup: 'Set up the face or fingerprint unlock of this device first.' };
 }
 
+const isApple = () => deviceUnlock().kind === 'ios' || deviceUnlock().kind === 'mac';
+
+/** why Face ID cannot be used right now, in words for the person (empty when nothing is known to be wrong) */
+export function unlockProblem() {
+  const dev = deviceUnlock();
+  if (typeof window === 'undefined') return '';
+  if (!window.isSecureContext || !crypto?.subtle) return `Safari only allows ${dev.short} on a secure link. This link starts with http:// — open the program from its https:// address (a link that starts with https://), then try again.`;
+  if (!window.PublicKeyCredential) return `This browser cannot use ${dev.short}. ${dev.kind === 'ios' ? 'Open the link in Safari (not inside WhatsApp, Facebook or another app), and update iOS.' : 'Update the browser.'}`;
+  const ua = navigator.userAgent || '';
+  if (dev.kind === 'ios' && !/Safari\//.test(ua)) return `This link is open inside another app. Tap the Safari (compass) icon, or copy the link and open it in Safari, then try ${dev.short} again.`;
+  return '';
+}
+
 let supportCache;
 /** does this device have Face ID / a fingerprint reader / Windows Hello / device unlock? */
 export function fingerprintSupported() {
   if (!usable()) return Promise.resolve(false);
-  supportCache ||= PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
+  // Apple's browsers sometimes answer "no" here although Face ID / Touch ID works: let the person try, the device tells if it cannot
+  supportCache ||= PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then((v) => v || isApple(), () => isApple());
   return supportCache;
 }
 export function useFingerprintSupport() {
@@ -87,7 +101,7 @@ const fail = (e) => {
 
 /** set up Face ID / fingerprint for a user on this device (the device asks for the face, finger or PIN) */
 export async function enrollFingerprint(user) {
-  if (!(await fingerprintSupported())) throw new Error(`This device has no ${deviceUnlock().short} set up. ${deviceUnlock().setup}`);
+  if (!(await fingerprintSupported())) throw new Error(unlockProblem() || `This device has no ${deviceUnlock().short} set up. ${deviceUnlock().setup}`);
   const cred = await navigator.credentials
     .create({
       publicKey: {

@@ -1365,9 +1365,9 @@ function salesTaxLiability(ctx) {
   for (const t of ctx.data.txns) {
     if (t.voided || !['invoice', 'salesreceipt', 'creditmemo'].includes(t.type) || !inRange(t.date, ctx.from, ctx.to)) continue;
     const s = t.type === 'creditmemo' ? -1 : 1;
-    const c = salesTotals(t.lines, t.taxRate, ctx.L.itemMap);
-    total += s * c.subtotal;
-    taxable += s * c.lines.filter((l) => l.taxable).reduce((x, l) => x + l.amount, 0);
+    const c = salesTotals(t.lines, t.taxRate, ctx.L.itemMap, t.discount);
+    total += s * (c.subtotal - c.discount);
+    taxable += s * c.lines.filter((l) => l.taxable).reduce((x, l) => x + l.net, 0);
     tax += s * c.tax;
   }
   const TAX = ctx.ledger.sys.TAX;

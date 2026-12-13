@@ -66,6 +66,9 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
 
   // one receipt of a fixed length (210 / 297 mm) holds a fixed number of items (20 / 30); more items go on to the next receipt
   const fixedLen = !design && flow ? rollFixedLength(tpl.page) : 0;
+  // an A5 (portrait) page always holds 25 rows: a short bill gets empty rows to fill the page, a longer one goes on to the next
+  // page with the rest of its items, and the totals and the footer are printed on the last page only
+  const a5 = !design && !flow && tpl.page?.size === 'A5' && tpl.page?.orientation !== 'landscape';
 
   // `zoom` shrinks a receipt that would be taller than its paper (see Slip); `note` closes a receipt that is continued
   const renderDoc = (lines, last, zoom = 1, note = '', slip = null) => (
@@ -74,7 +77,7 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
       style={{ width: W / zoom + 'mm', height: slip ? slip.avail / zoom + 'mm' : undefined, zoom: zoom === 1 ? undefined : zoom, fontFamily: (FONTS[st.font] || FONTS.system).css, fontSize: num(st.fontSize || 9) * boost + 'pt', '--acc': accent }}
     >
       <Band band="header" height={headerH} tpl={tpl} ctx={ctx} design={design} accent={accent} flow={flow ? W : 0} boost={boost} />
-      <div className="tdoc-body" style={{ minHeight: bodyMin ? bodyMin + 'mm' : undefined }}>
+      <div className="tdoc-body" style={{ minHeight: bodyMin && !slip ? bodyMin + 'mm' : undefined }}>
         <table className={`tdoc-lines b-${st.borders} h-${st.tableHeader}${st.zebra ? ' zebra' : ''}${tiny ? ' tiny' : ''}`}>
           <colgroup>
             {cols.map((c) => (
@@ -143,21 +146,25 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
     </div>
   );
 
-  if (!fixedLen) return renderDoc(ctx.lines, true);
-  const per = ROLL_ITEMS[fixedLen];
-  const avail = fixedLen - 2 * num(tpl.page.margin ?? 4) - 1;
+  if (!fixedLen && !a5) return renderDoc(ctx.lines, true);
+  const per = fixedLen ? ROLL_ITEMS[fixedLen] : A5_ITEMS;
+  const avail = fixedLen ? fixedLen - 2 * num(tpl.page.margin ?? 4) - 1 : H - 1;
+  const what = fixedLen ? 'receipt' : 'page';
   const n = Math.max(1, Math.ceil(ctx.lines.length / per));
   const sig = [tpl.id, tpl.boxes.length, tpl.headerHeight, tpl.footerHeight, st.fontSize, W, ctx.lines.length].join('|');
   return (
     <>
       {Array.from({ length: n }, (_, i) => (
         <Slip key={i + '|' + sig} avail={avail}>
-          {(z) => renderDoc(ctx.lines.slice(i * per, (i + 1) * per), i === n - 1, z, `Continued on the next receipt (${i + 1} of ${n})`, { avail: avail - PRINT_SLACK_MM, per })}
+          {(z) => renderDoc(ctx.lines.slice(i * per, (i + 1) * per), i === n - 1, z, `Continued on the next ${what} (${i + 1} of ${n})`, { avail: avail - PRINT_SLACK_MM, per })}
         </Slip>
       ))}
     </>
   );
 }
+
+// rows on one A5 page
+const A5_ITEMS = 25;
 
 // One receipt of a fixed length (80 x 297 mm): header at the top, the table of 30 (or 20) rows, the footer at the bottom.
 // The receipt is exactly as tall as the paper; if its header, rows and footer need more room than that, the whole receipt is

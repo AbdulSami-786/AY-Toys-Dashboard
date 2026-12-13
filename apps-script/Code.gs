@@ -45,7 +45,7 @@
  *  That page can only read — it cannot change anything.
  */
 
-var VERSION = 8;
+var VERSION = 9;
 
 var TAB_NAMES = {
   accounts: 'Chart of Accounts',
@@ -1115,7 +1115,7 @@ function publishLedgers_(req) {
 // Each data cell starts with "~" so Sheets never reads it as a number, date or formula.
 function writeShared_(sh, req, u) {
   if (!validToken_(u.token)) throw new Error('Invalid ledger link id');
-  var pass = String(u.pass || '').trim();
+  var pass = String(u.pass || '').trim().toLowerCase(); // capital letters do not matter: ABC = abc
   if (pass.length < 6) throw new Error('Ledger password must be at least 6 characters');
   var data = String(u.data || '');
   var parts = [];
@@ -1195,7 +1195,9 @@ function openLedger(token, pass) {
     if (fails >= MAX_TRIES) return { ok: false, error: 'Too many wrong passwords. Please try again after 15 minutes.' };
     var rec = readShared_(token, false);
     if (!rec) return { ok: false, error: 'This ledger link is not active any more. Please ask for a new link.' };
-    if (!pass || hash_(rec.salt, pass) !== rec.hash) {
+    // capital letters do not matter (ABC = abc). A ledger shared before this change was locked with the password as typed,
+    // so that exact spelling is accepted too, until the app publishes the ledger again.
+    if (!pass || (hash_(rec.salt, pass.toLowerCase()) !== rec.hash && hash_(rec.salt, pass) !== rec.hash)) {
       cache.put(failKey, String(fails + 1), 900);
       var left = MAX_TRIES - fails - 1;
       return { ok: false, error: left > 0 ? 'Wrong password. ' + left + ' tries left.' : 'Too many wrong passwords. Please try again after 15 minutes.' };
@@ -1470,7 +1472,7 @@ var BRAND_LOGO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAYGBgY
       '<div><div class="co">' + esc(co.name || 'Party Ledger') + '</div>' + (sub ? '<div class="co-sub">' + esc(sub) + '</div>' : '') + '</div>' +
       (S.snap ? '<div class="top-acts noprint">' + iconBtn('refresh', 'Refresh') + iconBtn('print', 'Print / PDF') + iconBtn('logout', 'Log out') + '</div>' : '') +
       '</div>' +
-      '<div class="brand noprint"><img src="' + BRAND_LOGO + '" alt="Acunnity"><span>Make your dashboard from Acunnity</span><a href="tel:03032385244">03032385244</a></div></header>';
+      '<div class="brand noprint"><img src="' + BRAND_LOGO + '" alt="Acunnity"></div></header>';
   }
 
   function fitTop() {

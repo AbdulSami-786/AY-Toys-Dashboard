@@ -88,13 +88,14 @@ const flashBad = (el) => {
 };
 
 /** Amount field: shows 1,234.00, accepts arithmetic like 12*450+100 */
-export function MoneyInput({ value, onChange, className = '', placeholder, autoFocus, disabled, onEnter, plain }) {
+export function MoneyInput({ value, onChange, className = '', placeholder, autoFocus, disabled, onEnter, plain, style }) {
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
   const show = value === '' || value === undefined || value === null ? '' : plain ? String(value) : money(value);
   return (
     <input
       className={'num ' + className}
+      style={style}
       value={focused ? text : show}
       placeholder={placeholder}
       autoFocus={autoFocus}

@@ -16,7 +16,10 @@ export function sortTxns(txns) {
 }
 
 // Compute the sales-form totals (used by the form and by the engine so both always agree)
-export function salesTotals(lines, taxRate, items) {
+// `discount` is a flat amount taken off the bill. It is cut from the biggest line first; if that line is not big enough
+// (discount 300, biggest line 280) the line goes to 0 and the rest is cut from the next biggest line, and so on.
+// Each line keeps its own `amount`; `net` is what is left of it after the discount (sales, tax and profit use `net`).
+export function salesTotals(lines, taxRate, items, discount) {
   const itemMap = items instanceof Map ? items : new Map((items || []).map((i) => [i.id, i]));
   let subtotal = 0;
   let taxable = 0;
@@ -28,11 +31,28 @@ export function salesTotals(lines, taxRate, items) {
       amount = -round2((subtotal * pct) / 100);
     }
     subtotal = round2(subtotal + amount);
-    if (l.taxable) taxable += amount;
-    return { ...l, amount };
+    return { ...l, amount, net: amount };
+  });
+  let left = Math.max(0, num(discount));
+  const room = round2(computed.reduce((s, l) => (l.amount > 0 && itemMap.get(l.itemId)?.type !== 'Discount' ? s + l.amount : s), 0));
+  left = Math.min(left, room);
+  const applied = round2(left);
+  computed
+    .map((l, i) => ({ l, i }))
+    .filter((x) => x.l.amount > 0 && itemMap.get(x.l.itemId)?.type !== 'Discount')
+    .sort((a, b) => b.l.amount - a.l.amount || a.i - b.i)
+    .forEach(({ l }) => {
+      if (left <= 0) return;
+      const cut = Math.min(left, l.amount);
+      l.net = round2(l.amount - cut);
+      left = round2(left - cut);
+    });
+  computed.forEach((l) => {
+    if (l.taxable) taxable += l.net;
   });
   const tax = round2((taxable * num(taxRate)) / 100);
-  return { lines: computed, subtotal, tax, total: round2(subtotal + tax) };
+  // subtotal = the lines added up (before the discount)
+  return { lines: computed, subtotal, discount: applied, tax, total: round2(subtotal - applied + tax) };
 }
 
 export function purchaseTotal(t) {
@@ -139,12 +159,12 @@ export function buildLedger(data) {
     if (type === 'invoice' || type === 'salesreceipt' || type === 'creditmemo') {
       const sign = type === 'creditmemo' ? -1 : 1;
       const debitAcct = type === 'salesreceipt' ? t.depositTo || UF : AR;
-      const calc = salesTotals(t.lines, t.taxRate, itemMap);
+      const calc = salesTotals(t.lines, t.taxRate, itemMap, t.discount);
       let cogsTotal = 0;
       for (const l of calc.lines) {
         const it = itemMap.get(l.itemId);
         const incomeAcct = l.accountId || it?.incomeAccountId || SALES;
-        post(t, incomeAcct, -sign * l.amount, { itemId: l.itemId, memo: l.description, qty: num(l.qty) });
+        post(t, incomeAcct, -sign * l.net, { itemId: l.itemId, memo: l.description, qty: num(l.qty) });
         if (it && it.type === 'Inventory Part') {
           const q = num(l.qty);
           if (q) {
@@ -153,7 +173,7 @@ export function buildLedger(data) {
             s.qty -= sign * q;
             s.value = round2(s.value - sign * cost);
             s.soldQty += sign * q;
-            s.soldAmt += sign * l.amount;
+            s.soldAmt += sign * l.net;
             s.cogs += sign * cost;
             cogsTotal += sign * cost;
             post(t, it.cogsAccountId || COGS, sign * cost, { itemId: it.id, memo: l.description, qty: q });
@@ -162,7 +182,7 @@ export function buildLedger(data) {
         } else if (it) {
           const s = st(it.id);
           s.soldQty += sign * num(l.qty);
-          s.soldAmt += sign * l.amount;
+          s.soldAmt += sign * l.net;
         }
       }
       cogsByTxn.set(t.id, cogsTotal);

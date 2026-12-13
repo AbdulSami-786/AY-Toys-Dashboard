@@ -592,14 +592,16 @@ export function buildDocContext({ txn: t, company, L, ledger, template }) {
   let lines = [];
   let subtotal = 0;
   let tax = 0;
+  let discount = 0;
   let total = 0;
   if (cat === 'sales') {
-    const c = salesTotals((t.lines || []).filter(lineHasData), t.taxRate, L.itemMap);
+    const c = salesTotals((t.lines || []).filter(lineHasData), t.taxRate, L.itemMap, t.discount);
     lines = c.lines.map((l) => {
       const it = L.itemMap.get(l.itemId);
       return { sku: it?.sku || '', item: it?.name || '', desc: l.description || '', pkg: l.pkg, ctn: l.ctn, pcs: l.pcs, qty: l.qty, uom: l.uom || '', rate: it?.type === 'Discount' && String(l.rate).includes('%') ? String(l.rate) : l.rate, amount: l.amount, tax: l.taxable ? 'T' : '' };
     });
     subtotal = c.subtotal;
+    discount = c.discount;
     tax = c.tax;
     total = c.total;
   } else if (cat === 'purchase') {
@@ -673,8 +675,11 @@ export function buildDocContext({ txn: t, company, L, ledger, template }) {
   };
 
   const totals = [];
-  if (tax) {
+  if (tax || discount) {
     totals.push({ field: 'subtotal', value: money(subtotal) });
+    if (discount) totals.push({ field: 'discount', label: 'Discount', value: '-' + money(discount) });
+  }
+  if (tax) {
     totals.push({ field: 'tax', label: `${fieldLabelOrTax(tpl, company)} (${num(t.taxRate)}%)`, value: money(tax) });
   }
   // total quantity of all item lines: printed under the Qty column when the template has one (see TemplateDoc), else beside "Total"

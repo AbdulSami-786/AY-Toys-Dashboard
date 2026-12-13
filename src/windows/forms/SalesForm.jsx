@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Trash2, Wallet, FileOutput, PanelRightClose, PanelRightOpen, AlertTriangle } from 'lucide-react';
+import { Trash2, Pencil, ArrowUp, ArrowDown, GripVertical, Wallet, FileOutput, PanelRightClose, PanelRightOpen, AlertTriangle } from 'lucide-react';
 import { useStore, useLookups } from '../../store/store';
 import { useNav } from '../../store/nav';
 import { useOptions, listOpts } from '../../store/options';
-import { useDialog } from '../../components/ui';
+import { useDialog, Modal } from '../../components/ui';
 import { usePrint, TxnPrint } from '../../components/print';
 import Combo from '../../components/Combo';
 import { gridArrowNav } from '../../components/gridnav';
 import { Field, DateInput, MoneyInput, QtyInput } from '../../components/inputs';
 import { StdRibbon, FormActions, useTxnController, blankLine, ensureTrailing, SideCard, TB, TemplatePicker, useItemNotFound, focusLineAfterItem } from './common';
-import { useFormTemplate } from '../../store/templates';
+import { useFormTemplate, useTemplates } from '../../store/templates';
 import { useTxnFile } from './TxnFile';
 import { NameCombo } from '../NameModals';
 import { ItemModal } from '../ItemList';
@@ -41,6 +41,7 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
   const UF = ledger.sys.UF;
   const [side, setSide] = useState(true);
   const [cur, setCur] = useState(0);
+  const [arrange, setArrange] = useState(null); // pencil icon: popup to move the columns (null = closed, else the working order)
   const [sub, setSub] = useState(null);
 
   const priceFor = (item, customerId) => {
@@ -164,6 +165,7 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
 
   // template: which fields / columns show on screen and what they are called
   const tpl = useFormTemplate(type, f.templateId);
+  const tpls = useTemplates();
   const scr = (k) => tpl.screen?.[k] !== false;
   const lbl = (k, d) => tpl.labels?.[k] || d;
   const col = (k) => tpl.columns.find((c) => c.key === k) || {};
@@ -176,7 +178,7 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
   const COL_WIDTHS = { pkg: 56, ctn: 60, pcs: 60, qty: 72, uom: 56, rate: 96, amount: 110, tax: 44 };
   const colWidth = (k) => (k === 'item' ? (colOn('desc') ? 190 : undefined) : COL_WIDTHS[k]);
 
-  const calc = useMemo(() => salesTotals(f.lines.filter((l) => !isEmptyLine(l)), f.taxRate, L.itemMap), [f.lines, f.taxRate, L.itemMap]);
+  const calc = useMemo(() => salesTotals(f.lines.filter((l) => !isEmptyLine(l)), f.taxRate, L.itemMap, f.discount), [f.lines, f.taxRate, f.discount, L.itemMap]);
   const calcByKey = useMemo(() => new Map(calc.lines.map((l) => [l.key, l])), [calc]);
   const customer = L.customerMap.get(f.customerId);
   const cartons = useMemo(() => cartonTotals(f.lines.filter((l) => !isEmptyLine(l))), [f.lines]);
@@ -265,6 +267,19 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
       removeLine(cur);
     }
   };
+  // The new column order is saved on the template (Templates › Columns), so the next invoices and the print follow it.
+  // Columns the template hides keep their own places; the shown ones take the places of the shown ones.
+  const applyArrange = (order) => {
+    const shown = new Set(order);
+    const queue = [...order];
+    const columns = tpl.columns.map((c) => {
+      if (!shown.has(c.key)) return c;
+      const key = queue.shift(); // the next shown column, in the new order
+      return tpl.columns.find((x) => x.key === key) || c;
+    });
+    tpls.save({ ...tpl, columns });
+    setArrange(null);
+  };
   const removeLine = (i) =>
     setF((x) => {
       const lines = x.lines.filter((_, j) => j !== i);
@@ -285,12 +300,13 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
       await dlg.alert('Enter a date.');
       return null;
     }
-    const c = salesTotals(lines, f.taxRate, L.itemMap);
+    const c = salesTotals(lines, f.taxRate, L.itemMap, f.discount);
     const { key, ...rest } = f;
     return {
       ...rest,
-      lines: c.lines.map(({ key: k, ...l }) => ({ ...l, qty: l.qty === '' ? '' : num(l.qty), ...(l.ctn !== undefined || l.pcs !== undefined ? { ctn: l.ctn === '' ? '' : num(l.ctn), pcs: l.pcs === '' ? '' : num(l.pcs), pkg: num(l.pkg) || '' } : {}), amount: round2(l.amount) })),
+      lines: c.lines.map(({ key: k, net, ...l }) => ({ ...l, qty: l.qty === '' ? '' : num(l.qty), ...(l.ctn !== undefined || l.pcs !== undefined ? { ctn: l.ctn === '' ? '' : num(l.ctn), pcs: l.pcs === '' ? '' : num(l.pcs), pkg: num(l.pkg) || '' } : {}), amount: round2(l.amount) })),
       subtotal: c.subtotal,
+      discount: c.discount || '',
       tax: c.tax,
       taxRate: num(f.taxRate),
       total: c.total,
@@ -630,7 +646,11 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
                         {k === 'tax' ? 'Tax' : colLbl(k, COL_LABELS[k])}
                       </th>
                     ))}
-                    <th />
+                    <th style={{ textAlign: 'center' }}>
+                      <button className="icon-btn" tabIndex={-1} onClick={() => setArrange(lineCols.filter((k) => tpl.columns.some((c) => c.key === k)))} title="Edit: change the order of the columns">
+                        <Pencil size={13} />
+                      </button>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -705,6 +725,15 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
                       <input className="num" style={{ width: 60, height: 24 }} value={f.taxRate} onChange={set('taxRate')} />%
                     </span>
                     <span className="v">{money(calc.tax)}</span>
+                  </>
+                )}
+                {type !== 'estimate' && type !== 'salesorder' && (
+                  <>
+                    <span className="lbl flex" style={{ justifyContent: 'flex-end' }} title="Cut from the biggest item first; if that item is not enough, the rest is cut from the next biggest">
+                      Discount
+                      <MoneyInput className="num" style={{ width: 90, height: 24 }} value={f.discount ?? ''} onChange={(v) => setF((x) => ({ ...x, discount: v }))} />
+                    </span>
+                    <span className="v">{calc.discount ? '-' + money(calc.discount) : '0.00'}</span>
                   </>
                 )}
                 <span className="sep" />
@@ -831,6 +860,7 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
         )}
       </aside>
       {ctl.modals}
+      {arrange && <ArrangeColumns order={arrange} label={(k) => colLbl(k, COL_LABELS[k] || k)} onCancel={() => setArrange(null)} onApply={applyArrange} />}
       {sub?.kind === 'item' && (
         <ItemModal
           initial={{ name: sub.name }}
@@ -848,5 +878,91 @@ export default function SalesForm({ type, txnId, prefill, template, fromId, winI
         />
       )}
     </div>
+  );
+}
+
+// Popup of the table columns: drag a column, use the arrows, or type a new place to move it.
+function ArrangeColumns({ order, label, onCancel, onApply }) {
+  const [cols, setCols] = useState(order);
+  const [drag, setDrag] = useState(null);
+  const [over, setOver] = useState(null);
+  const moveTo = (from, to) =>
+    setCols((r) => {
+      if (to < 0 || to >= r.length || from === to) return r;
+      const a = [...r];
+      a.splice(to, 0, a.splice(from, 1)[0]);
+      return a;
+    });
+  return (
+    <Modal
+      title="Edit — change the order of the columns"
+      onClose={onCancel}
+      width={460}
+      footer={
+        <>
+          <span className="sp" />
+          <button className="btn" onClick={onCancel}>
+            Cancel
+          </button>
+          <button className="btn primary" onClick={() => onApply(cols)}>
+            Apply order
+          </button>
+        </>
+      }
+    >
+      <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+        First is the left-most column. Drag a column, use the arrows, or type the place you want (e.g. type 3 on column 1 to move it to place 3). The order is saved in the template, so the next invoices and the print follow it.
+      </div>
+      <div className="arr-list">
+        {cols.map((k, i) => (
+          <div
+            key={k}
+            className={'arr-row' + (over === i && drag !== null && drag !== i ? ' over' : '')}
+            draggable
+            onDragStart={(e) => {
+              setDrag(i);
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', String(i));
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setOver(i);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (drag !== null) moveTo(drag, i);
+              setDrag(null);
+              setOver(null);
+            }}
+            onDragEnd={() => {
+              setDrag(null);
+              setOver(null);
+            }}
+          >
+            <GripVertical size={14} className="grip" />
+            <input
+              className="arr-pos"
+              key={k + '-' + i}
+              defaultValue={i + 1}
+              title="Place of this column"
+              onFocus={(e) => e.target.select()}
+              onBlur={(e) => {
+                const to = Math.min(Math.max(parseInt(e.target.value, 10) || i + 1, 1), cols.length) - 1;
+                if (to !== i) moveTo(i, to);
+                else e.target.value = i + 1;
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+            />
+            <span className="arr-name">{label(k)}</span>
+            <button className="icon-btn" disabled={i === 0} onClick={() => moveTo(i, i - 1)} title="Move left">
+              <ArrowUp size={13} />
+            </button>
+            <button className="icon-btn" disabled={i === cols.length - 1} onClick={() => moveTo(i, i + 1)} title="Move right">
+              <ArrowDown size={13} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </Modal>
   );
 }
