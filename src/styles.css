@@ -5284,3 +5284,15 @@ textarea {
   flex: none;
   font-size: 12px;
 }
+/* A5 page: 25 rows, set bold and a little larger so the items are easy to read */
+.tdoc.a5 .tdoc-lines tbody td {
+  font-size: 1.18em;
+  font-weight: 700;
+  color: #000;
+  padding-top: 1.2mm;
+  padding-bottom: 1.2mm;
+}
+.tdoc.a5 .tdoc-lines tr.tdoc-total td {
+  font-size: 1.1em;
+  font-weight: 800;
+}

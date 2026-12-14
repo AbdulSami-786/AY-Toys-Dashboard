@@ -66,14 +66,14 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
 
   // one receipt of a fixed length (210 / 297 mm) holds a fixed number of items (20 / 30); more items go on to the next receipt
   const fixedLen = !design && flow ? rollFixedLength(tpl.page) : 0;
-  // an A5 (portrait) page always holds 29 rows: a short bill gets empty rows to fill the page, a longer one goes on to the next
+  // an A5 (portrait) page always holds 25 rows (bold, larger text): a short bill gets empty rows to fill the page, a longer one goes on to the next
   // page with the rest of its items, and the totals and the footer are printed on the last page only
   const a5 = !design && !flow && tpl.page?.size === 'A5' && tpl.page?.orientation !== 'landscape';
 
   // `zoom` shrinks a receipt that would be taller than its paper (see Slip); `note` closes a receipt that is continued
   const renderDoc = (lines, last, zoom = 1, note = '', slip = null) => (
     <div
-      className={'tdoc' + (design ? ' design' : '') + (design?.grid ? ' grid' : '') + (flow ? ' roll' : '') + (slip ? ' slip' : '')}
+      className={'tdoc' + (design ? ' design' : '') + (design?.grid ? ' grid' : '') + (flow ? ' roll' : '') + (slip ? ' slip' : '') + (slip && a5 ? ' a5' : '')}
       style={{ width: W / zoom + 'mm', height: slip ? slip.avail / zoom + 'mm' : undefined, zoom: zoom === 1 ? undefined : zoom, fontFamily: (FONTS[st.font] || FONTS.system).css, fontSize: num(st.fontSize || 9) * boost + 'pt', '--acc': accent }}
     >
       <Band band="header" height={headerH} tpl={tpl} ctx={ctx} design={design} accent={accent} flow={flow ? W : 0} boost={boost} hz={1 / zoom} />
@@ -164,7 +164,7 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
 }
 
 // rows on one A5 page
-const A5_ITEMS = 29;
+const A5_ITEMS = 25;
 
 // One receipt of a fixed length (80 x 297 mm): header at the top, the table of 30 (or 20) rows, the footer at the bottom.
 // The receipt is exactly as tall as the paper; if its header, rows and footer need more room than that, the whole receipt is
