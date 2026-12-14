@@ -66,7 +66,7 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
 
   // one receipt of a fixed length (210 / 297 mm) holds a fixed number of items (20 / 30); more items go on to the next receipt
   const fixedLen = !design && flow ? rollFixedLength(tpl.page) : 0;
-  // an A5 (portrait) page always holds 25 rows: a short bill gets empty rows to fill the page, a longer one goes on to the next
+  // an A5 (portrait) page always holds 29 rows: a short bill gets empty rows to fill the page, a longer one goes on to the next
   // page with the rest of its items, and the totals and the footer are printed on the last page only
   const a5 = !design && !flow && tpl.page?.size === 'A5' && tpl.page?.orientation !== 'landscape';
 
@@ -76,7 +76,7 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
       className={'tdoc' + (design ? ' design' : '') + (design?.grid ? ' grid' : '') + (flow ? ' roll' : '') + (slip ? ' slip' : '')}
       style={{ width: W / zoom + 'mm', height: slip ? slip.avail / zoom + 'mm' : undefined, zoom: zoom === 1 ? undefined : zoom, fontFamily: (FONTS[st.font] || FONTS.system).css, fontSize: num(st.fontSize || 9) * boost + 'pt', '--acc': accent }}
     >
-      <Band band="header" height={headerH} tpl={tpl} ctx={ctx} design={design} accent={accent} flow={flow ? W : 0} boost={boost} />
+      <Band band="header" height={headerH} tpl={tpl} ctx={ctx} design={design} accent={accent} flow={flow ? W : 0} boost={boost} hz={1 / zoom} />
       <div className="tdoc-body" style={{ minHeight: bodyMin && !slip ? bodyMin + 'mm' : undefined }}>
         <table className={`tdoc-lines b-${st.borders} h-${st.tableHeader}${st.zebra ? ' zebra' : ''}${tiny ? ' tiny' : ''}`}>
           <colgroup>
@@ -141,7 +141,7 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
         )}
         {design && <div className="band-tag body">Line items · columns are set in Data Layout › Columns</div>}
       </div>
-      {last ? <Band band="footer" height={footerH} tpl={tpl} ctx={ctx} design={design} accent={accent} flow={flow ? W : 0} boost={boost} /> : <div className="tdoc-cont">{note}</div>}
+      {last ? <Band band="footer" height={footerH} tpl={tpl} ctx={ctx} design={design} accent={accent} flow={flow ? W : 0} boost={boost} hz={1 / zoom} /> : <div className="tdoc-cont">{note}</div>}
       {st.stamps && ctx.stamp && <div className={'tdoc-stamp ' + ctx.stamp.toLowerCase()}>{ctx.stamp}</div>}
     </div>
   );
@@ -164,7 +164,7 @@ export default function TemplateDoc({ template: tpl, ctx, design }) {
 }
 
 // rows on one A5 page
-const A5_ITEMS = 25;
+const A5_ITEMS = 29;
 
 // One receipt of a fixed length (80 x 297 mm): header at the top, the table of 30 (or 20) rows, the footer at the bottom.
 // The receipt is exactly as tall as the paper; if its header, rows and footer need more room than that, the whole receipt is
@@ -218,7 +218,9 @@ function flowRows(boxes) {
   return rows;
 }
 
-function Band({ band, height, tpl, ctx, design, accent, flow = 0, boost = 1 }) {
+// `hz` = 1 / the zoom of a page that was scaled down to fit: the boxes sit at fixed mm, so their widths are stretched back,
+// otherwise the header and footer would shrink towards the left while the table keeps the full width
+function Band({ band, height, tpl, ctx, design, accent, flow = 0, boost = 1, hz = 1 }) {
   const boxes = tpl.boxes.filter((b) => b.band === band && !b.hidden);
   if (flow) {
     const rows = flowRows(boxes);
@@ -242,7 +244,7 @@ function Band({ band, height, tpl, ctx, design, accent, flow = 0, boost = 1 }) {
   return (
     <div className={'tdoc-band ' + band} style={{ height: height + 'mm' }} data-band={band}>
       {boxes.map((b) => (
-        <Box key={b.id} b={b} tpl={tpl} ctx={ctx} design={design} accent={accent} />
+        <Box key={b.id} b={b} tpl={tpl} ctx={ctx} design={design} accent={accent} hz={hz} />
       ))}
       {design && (
         <>
@@ -254,7 +256,7 @@ function Band({ band, height, tpl, ctx, design, accent, flow = 0, boost = 1 }) {
   );
 }
 
-function Box({ b, tpl, ctx, design, accent, flow, boost = 1 }) {
+function Box({ b, tpl, ctx, design, accent, flow, boost = 1, hz = 1 }) {
   const v = ctx.values;
   const sel = design?.selectedId === b.id;
   const color = b.color === 'accent' ? accent : b.color || undefined;
@@ -334,7 +336,7 @@ function Box({ b, tpl, ctx, design, accent, flow, boost = 1 }) {
   // (a signature's room to sign is the space above its line, so it needs no height of its own below the text)
   const place = flow
     ? { width: (Math.min(b.w, flow.W) / flow.W) * 100 + '%', minHeight: b.kind === 'line' ? b.h + 'mm' : undefined }
-    : { left: b.x + 'mm', top: b.y + 'mm', width: b.w + 'mm', height: b.h + 'mm' };
+    : { left: b.x * hz + 'mm', top: b.y + 'mm', width: b.w * hz + 'mm', height: b.h + 'mm' };
   const style = {
     ...place,
     fontSize: b.size ? size + 'pt' : undefined,
