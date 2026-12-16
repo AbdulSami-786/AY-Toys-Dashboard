@@ -331,12 +331,17 @@ export function useTxnController({ winId, type, types = [type], txnId, f, setF, 
   // Print: a transaction that is new or changed is saved first, then printed (nothing is printed if it cannot be saved)
   const printDoc = async () => {
     if (!printNode) return;
-    if (isNew || dirty) {
-      const saved = await save('stay');
-      if (saved) printNode(saved);
-      return;
+    try {
+      if (isNew || dirty) {
+        const saved = await save('stay');
+        if (saved) printNode(saved);
+        return;
+      }
+      printNode(previewSource());
+    } catch (e) {
+      // never fail silently: say why nothing was printed
+      await dlg.alert('This could not be printed: ' + String(e?.message || e));
     }
-    printNode(previewSource());
   };
 
   const save = async (mode) => {
